@@ -1,0 +1,640 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Luqa Projects</title>
+
+<style>
+/* =========================
+   GLOBAL
+========================= */
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+:root {
+    --background: #f5f5f5;
+    --text: #171717;
+    --glass: rgba(255,255,255,0.55);
+    --border: rgba(255,255,255,0.7);
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+body {
+    background: var(--background);
+    color: var(--text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont,
+                 "Segoe UI", sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+}
+
+/* =========================
+   TOPBAR
+========================= */
+
+.topbar {
+    position: fixed;
+    top: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+
+    width: calc(100% - 40px);
+    max-width: 1400px;
+    height: 68px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    background: var(--glass);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+
+    border: 1px solid var(--border);
+    border-radius: 18px;
+
+    box-shadow:
+        0 8px 32px rgba(0,0,0,0.045),
+        inset 0 1px 0 rgba(255,255,255,0.6);
+
+    z-index: 1000;
+
+    transition:
+        background 0.5s ease,
+        box-shadow 0.5s ease,
+        border-radius 0.5s ease;
+}
+
+.topbar:hover {
+    background: rgba(255,255,255,0.75);
+    box-shadow: 0 12px 40px rgba(0,0,0,0.07);
+}
+
+.logo-link {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    height: 100%;
+    padding: 12px;
+
+    transition: transform 0.4s cubic-bezier(.2,.8,.2,1);
+}
+
+.logo-link:hover {
+    transform: scale(1.06);
+}
+
+.logo-link img {
+    width: auto;
+    height: 34px;
+    object-fit: contain;
+}
+
+/* =========================
+   MAIN CONTENT
+========================= */
+
+main {
+    width: 100%;
+    min-height: 100vh;
+    padding: 150px 24px 100px;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.intro {
+    text-align: center;
+    margin-bottom: 55px;
+    animation: fadeUp 1s ease both;
+}
+
+.eyebrow {
+    font-size: 11px;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    opacity: 0.5;
+    margin-bottom: 18px;
+}
+
+.intro h1 {
+    font-size: clamp(38px, 6vw, 76px);
+    font-weight: 600;
+    letter-spacing: -4px;
+    line-height: 1.05;
+}
+
+.intro p {
+    font-size: 15px;
+    opacity: 0.55;
+    margin-top: 18px;
+    letter-spacing: 0.2px;
+}
+
+/* =========================
+   CARD SWAP
+========================= */
+
+.gallery {
+    width: 100%;
+    max-width: 1100px;
+    min-height: 560px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    perspective: 1400px;
+    position: relative;
+}
+
+.card-swap {
+    width: min(420px, 82vw);
+    height: 300px;
+
+    position: relative;
+    transform-style: preserve-3d;
+}
+
+.card {
+    position: absolute;
+    inset: 0;
+
+    overflow: hidden;
+    border-radius: 20px;
+
+    background: #ddd;
+
+    box-shadow:
+        0 25px 60px rgba(0,0,0,0.15),
+        0 5px 15px rgba(0,0,0,0.06);
+
+    transform-origin: center center;
+
+    transition:
+        transform 1s cubic-bezier(.22,1,.36,1),
+        opacity 0.8s ease,
+        filter 0.8s ease;
+
+    cursor: pointer;
+    user-select: none;
+}
+
+.card img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+
+    transition: transform 1.2s cubic-bezier(.2,.8,.2,1);
+}
+
+.card:hover img {
+    transform: scale(1.055);
+}
+
+.card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+
+    background: linear-gradient(
+        to top,
+        rgba(0,0,0,0.55),
+        transparent 55%
+    );
+
+    pointer-events: none;
+}
+
+.card-info {
+    position: absolute;
+    z-index: 2;
+
+    bottom: 24px;
+    left: 26px;
+
+    color: white;
+}
+
+.card-info h2 {
+    font-size: 25px;
+    font-weight: 500;
+    letter-spacing: -0.8px;
+}
+
+.card-info span {
+    font-size: 11px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    opacity: 0.75;
+    display: block;
+    margin-bottom: 8px;
+}
+
+/* Card positions */
+
+.card.active {
+    transform: translate3d(0, 0, 80px) rotateY(0deg) scale(1);
+    opacity: 1;
+    z-index: 5;
+    filter: brightness(1);
+}
+
+.card.next {
+    transform: translate3d(105px, 18px, -100px)
+               rotateY(-12deg) scale(0.88);
+    opacity: 0.75;
+    z-index: 4;
+    filter: brightness(0.8);
+}
+
+.card.next-two {
+    transform: translate3d(180px, 32px, -200px)
+               rotateY(-20deg) scale(0.77);
+    opacity: 0.35;
+    z-index: 3;
+    filter: brightness(0.65);
+}
+
+.card.hidden {
+    transform: translate3d(260px, 50px, -300px)
+               rotateY(-30deg) scale(0.65);
+    opacity: 0;
+    z-index: 1;
+    pointer-events: none;
+}
+
+/* =========================
+   CONTROLS
+========================= */
+
+.controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    margin-top: 25px;
+}
+
+.control-btn {
+    width: 45px;
+    height: 45px;
+
+    border: 1px solid rgba(0,0,0,0.1);
+    background: rgba(255,255,255,0.7);
+
+    border-radius: 50%;
+    cursor: pointer;
+
+    font-size: 17px;
+    color: #171717;
+
+    transition: all 0.3s ease;
+}
+
+.control-btn:hover {
+    background: #171717;
+    color: white;
+    transform: scale(1.08);
+}
+
+.counter {
+    font-size: 12px;
+    letter-spacing: 2px;
+    opacity: 0.5;
+    min-width: 65px;
+    text-align: center;
+}
+
+/* =========================
+   FOOTER
+========================= */
+
+footer {
+    padding: 25px;
+    text-align: center;
+    font-size: 11px;
+    letter-spacing: 2px;
+    opacity: 0.4;
+}
+
+/* =========================
+   ANIMATIONS
+========================= */
+
+@keyframes fadeUp {
+    from {
+        opacity: 0;
+        transform: translateY(25px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* =========================
+   RESPONSIVE
+========================= */
+
+@media (max-width: 600px) {
+
+    .topbar {
+        top: 12px;
+        width: calc(100% - 24px);
+        height: 60px;
+        border-radius: 15px;
+    }
+
+    .logo-link img {
+        height: 29px;
+    }
+
+    main {
+        padding-top: 130px;
+    }
+
+    .intro {
+        margin-bottom: 30px;
+    }
+
+    .intro h1 {
+        letter-spacing: -2px;
+    }
+
+    .gallery {
+        min-height: 430px;
+        perspective: 1000px;
+    }
+
+    .card-swap {
+        height: 260px;
+    }
+
+    .card.next {
+        transform: translate3d(35px, 15px, -100px)
+                   rotateY(-10deg) scale(0.85);
+    }
+
+    .card.next-two {
+        transform: translate3d(65px, 25px, -200px)
+                   rotateY(-15deg) scale(0.72);
+    }
+
+    .card.hidden {
+        transform: translate3d(90px, 35px, -300px)
+                   rotateY(-20deg) scale(0.6);
+    }
+
+    .card-info h2 {
+        font-size: 21px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<!-- TOPBAR -->
+
+<header class="topbar">
+    <a href="https://lqmn.page" class="logo-link">
+        <img src="./logo.svg" alt="LQMN">
+    </a>
+</header>
+
+
+<!-- MAIN -->
+
+<main>
+
+    <section class="intro">
+        <div class="eyebrow">Projects</div>
+
+        <h1>All Completed Projects</h1>
+
+        <p>Click on a card to visit the project</p>
+    </section>
+
+
+    <!-- CARD SWAP -->
+
+    <section class="gallery">
+
+        <div class="card-swap" id="cardSwap">
+
+            <!-- CARD 1 -->
+            <article class="card">
+                <img src="./scribe.png" alt="Scribe">
+                <div class="card-info">
+                    <span>Arts & Design Studio</span>
+                    <h2>Scribe</h2>
+                </div>
+            </article>
+
+            <!-- CARD 2 -->
+            <article class="card">
+                <img src="./draft.png" alt="Draft">
+                <div class="card-info">
+                    <span>Focus & Study Timers</span>
+                    <h2>Draft</h2>
+                </div>
+            </article>
+
+            <!-- CARD 3 -->
+            <article class="card">
+                <img src="./mawaqit.png" alt="Mawaqit">
+                <div class="card-info">
+                    <span>Your local prayer times</span>
+                    <h2>Mawaqit</h2>
+                </div>
+            </article>
+
+            <!-- CARD 4 -->
+            <article class="card">
+                <img src="./kxk.png" alt="KXK">
+                <div class="card-info">
+                    <span>Community</span>
+                    <h2>KXK</h2>
+                </div>
+            </article>
+
+        </div>
+
+    </section>
+
+
+    <!-- CONTROLS -->
+
+    <div class="controls">
+
+        <button class="control-btn" id="prev" aria-label="Previous card">
+            ←
+        </button>
+
+        <div class="counter" id="counter">01 / 04</div>
+
+        <button class="control-btn" id="next" aria-label="Next card">
+            →
+        </button>
+
+    </div>
+
+</main>
+
+
+<footer>
+    DESIGNED BY LUQA
+</footer>
+
+
+<!-- CARD SWAP JAVASCRIPT -->
+
+<script>
+
+const cards = Array.from(document.querySelectorAll(".card"));
+
+const counter = document.getElementById("counter");
+
+let currentIndex = 0;
+let autoPlay;
+
+const delay = 4000;
+
+function updateCards() {
+
+    cards.forEach((card, index) => {
+
+        card.classList.remove(
+            "active",
+            "next",
+            "next-two",
+            "hidden"
+        );
+
+        const position =
+            (index - currentIndex + cards.length) % cards.length;
+
+        if (position === 0) {
+            card.classList.add("active");
+        }
+
+        else if (position === 1) {
+            card.classList.add("next");
+        }
+
+        else if (position === 2) {
+            card.classList.add("next-two");
+        }
+
+        else {
+            card.classList.add("hidden");
+        }
+
+    });
+
+    counter.textContent =
+        String(currentIndex + 1).padStart(2, "0") +
+        " / " +
+        String(cards.length).padStart(2, "0");
+
+}
+
+
+function nextCard() {
+
+    currentIndex = (currentIndex + 1) % cards.length;
+
+    updateCards();
+
+}
+
+
+function previousCard() {
+
+    currentIndex =
+        (currentIndex - 1 + cards.length) % cards.length;
+
+    updateCards();
+
+}
+
+
+function startAutoPlay() {
+
+    clearInterval(autoPlay);
+
+    autoPlay = setInterval(nextCard, delay);
+
+}
+
+
+function resetAutoPlay() {
+
+    startAutoPlay();
+
+}
+
+
+// Buttons
+
+document.getElementById("next").addEventListener("click", () => {
+
+    nextCard();
+    resetAutoPlay();
+
+});
+
+
+document.getElementById("prev").addEventListener("click", () => {
+
+    previousCard();
+    resetAutoPlay();
+
+});
+
+
+// Pause when hovering over gallery
+
+const gallery = document.querySelector(".gallery");
+
+gallery.addEventListener("mouseenter", () => {
+    clearInterval(autoPlay);
+});
+
+gallery.addEventListener("mouseleave", () => {
+    startAutoPlay();
+});
+
+
+// Initial setup
+
+updateCards();
+startAutoPlay();
+
+</script>
+
+</body>
+</html>
