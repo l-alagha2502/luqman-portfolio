@@ -797,14 +797,10 @@ function openProject(index) {
     const project = cards[index].dataset.project;
     const destination = PROJECTS[project];
 
-    if (project === "kxk") {
-        showNotice();
-        return;
-    }
+    if (!destination) return;
 
-    if (destination) {
-        window.location.assign(destination);
-    }
+    window.location.href = destination;
+}
 }
 
 
