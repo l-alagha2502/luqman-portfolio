@@ -112,7 +112,7 @@ main {
     perspective: 900px;
 
     -webkit-tap-highlight-color: transparent;
-    touch-action: pan-y;
+    touch-action: none;
     overflow: hidden;
 }
 
@@ -160,11 +160,11 @@ main {
     cursor: grab;
 
     transition:
-        transform 750ms cubic-bezier(.2,.85,.25,1),
-        filter 750ms ease,
-        opacity 500ms ease;
+    transform 650ms cubic-bezier(.22,.7,.25,1),
+    filter 500ms ease,
+    opacity 450ms ease;
 
-    will-change: transform;
+will-change: transform, opacity;
     backface-visibility: hidden;
     -webkit-backface-visibility: hidden;
 }
@@ -325,6 +325,7 @@ main {
 
 <script>
 
+
 /* =========================
    CONFIGURATION
 ========================= */
@@ -369,15 +370,14 @@ const root = document.getElementById("cardSwap");
 const stage = document.getElementById("cardStage");
 const notice = document.getElementById("notice");
 
-const cards = Array.from(
-    stage.querySelectorAll(".card")
-);
+const cards = Array.from(stage.querySelectorAll(".card"));
 
-let order = cards.map((_, index) => index);
+let order = cards.map((_, i) => i);
 
 let hovered = false;
 let dragging = null;
 let suppressClick = false;
+
 let autoplayTimer = null;
 let noticeTimer = null;
 
@@ -387,25 +387,28 @@ const reducedMotion = window.matchMedia(
 
 
 /* =========================
-   CARD DIMENSIONS
+   DIMENSIONS
 ========================= */
 
-function getDimensions() {
-    const width = cards[0].getBoundingClientRect().width;
-    const height = cards[0].getBoundingClientRect().height;
+// IMPORTANT:
+// offsetWidth/offsetHeight do not include transforms.
+// This prevents the scale calculation from feeding back
+// into itself every time the cards are rendered.
 
-    const availableWidth = root.clientWidth - 28;
-    const availableHeight = root.clientHeight - 28;
+function getDimensions() {
+    const width = cards[0].offsetWidth;
+    const height = cards[0].offsetHeight;
+
+    const availableWidth = Math.max(0, root.clientWidth - 28);
+    const availableHeight = Math.max(0, root.clientHeight - 28);
 
     const spread = hovered ? 1 + CONFIG.hoverSpread : 1;
 
     const totalWidth =
-        width +
-        CONFIG.cardDistance * 3 * spread;
+        width + CONFIG.cardDistance * 3 * spread;
 
     const totalHeight =
-        height +
-        CONFIG.verticalDistance * 3 * spread;
+        height + CONFIG.verticalDistance * 3 * spread;
 
     const scale = Math.min(
         1,
@@ -413,11 +416,7 @@ function getDimensions() {
         availableHeight / totalHeight
     );
 
-    return {
-        width,
-        height,
-        scale
-    };
+    return { width, height, scale };
 }
 
 
@@ -426,24 +425,16 @@ function getDimensions() {
 ========================= */
 
 function getPosition(position) {
-
-    const distance = Math.min(
-        position,
-        CONFIG.visibleCards
-    );
+    const distance = Math.min(position, CONFIG.visibleCards);
 
     const spread = hovered && !reducedMotion
         ? 1 + CONFIG.hoverSpread
         : 1;
 
-    const dimensions = getDimensions();
-
     return {
         x: distance * CONFIG.cardDistance * spread,
         y: -distance * CONFIG.verticalDistance * spread,
-        z: -distance * CONFIG.depth,
-        r: 0,
-        p: distance
+        z: -distance * CONFIG.depth
     };
 }
 
@@ -453,60 +444,36 @@ function getPosition(position) {
 ========================= */
 
 function renderCards() {
-
     const dimensions = getDimensions();
 
-    stage.style.setProperty(
-        "--fit-scale",
-        dimensions.scale
-    );
+    stage.style.setProperty("--fit-scale", dimensions.scale);
 
     cards.forEach((card, index) => {
-
         const position = order.indexOf(index);
-
         const point = getPosition(position);
 
-        const x = point.x;
-        const y = point.y;
-        const z = point.z;
-
-        card.style.zIndex = String(
-            100 - position
-        );
+        card.style.zIndex = String(100 - position);
 
         card.style.visibility =
-            position >= CONFIG.visibleCards
-                ? "hidden"
-                : "visible";
+            position >= CONFIG.visibleCards ? "hidden" : "visible";
 
         card.style.opacity =
             position >= CONFIG.visibleCards
                 ? "0"
-                : String(
-                    Math.max(
-                        0,
-                        1 - (position * CONFIG.dim * 0.55)
-                    )
-                );
+                : String(Math.max(0, 1 - position * CONFIG.dim * 0.55));
 
         card.style.filter =
             `brightness(${1 - position * 0.12})`;
 
         card.style.transform =
-            `translate3d(${x}px, ${y}px, ${z}px)
+            `translate3d(${point.x}px, ${point.y}px, ${point.z}px)
              skewY(${CONFIG.skewAmount}deg)`;
 
-        card.classList.toggle(
-            "shade",
-            position > 0
-        );
+        card.classList.toggle("shade", position > 0);
 
         card.style.cursor =
             position === 0 ? "grab" : "pointer";
-
     });
-
 }
 
 
@@ -515,52 +482,37 @@ function renderCards() {
 ========================= */
 
 function moveNext() {
+    if (order.length < 2 || dragging) return;
 
-    if (order.length < 2) return;
-
-    const front = order.shift();
-
-    order.push(front);
+    order.push(order.shift());
 
     renderCards();
-
     scheduleAutoplay();
-
 }
 
 
 function movePrevious() {
+    if (order.length < 2 || dragging) return;
 
-    if (order.length < 2) return;
-
-    const back = order.pop();
-
-    order.unshift(back);
+    order.unshift(order.pop());
 
     renderCards();
-
     scheduleAutoplay();
-
 }
 
 
 function bringToFront(index) {
-
     const position = order.indexOf(index);
 
     if (position <= 0) return;
 
-    const newOrder = [
+    order = [
         ...order.slice(position),
         ...order.slice(0, position)
     ];
 
-    order = newOrder;
-
     renderCards();
-
     scheduleAutoplay();
-
 }
 
 
@@ -569,9 +521,7 @@ function bringToFront(index) {
 ========================= */
 
 function openProject(index) {
-
     const project = cards[index].dataset.project;
-
     const destination = PROJECTS[project];
 
     if (project === "kxk") {
@@ -582,7 +532,6 @@ function openProject(index) {
     if (destination) {
         window.location.assign(destination);
     }
-
 }
 
 
@@ -591,7 +540,6 @@ function openProject(index) {
 ========================= */
 
 function showNotice() {
-
     clearTimeout(noticeTimer);
 
     notice.classList.add("visible");
@@ -599,7 +547,6 @@ function showNotice() {
     noticeTimer = setTimeout(() => {
         notice.classList.remove("visible");
     }, 2000);
-
 }
 
 
@@ -608,7 +555,6 @@ function showNotice() {
 ========================= */
 
 function isPaused() {
-
     return (
         !CONFIG.autoplay ||
         cards.length < 2 ||
@@ -616,22 +562,17 @@ function isPaused() {
         dragging !== null ||
         document.visibilityState === "hidden"
     );
-
 }
 
 
 function scheduleAutoplay() {
-
     clearTimeout(autoplayTimer);
 
     if (isPaused()) return;
 
     autoplayTimer = setTimeout(() => {
-
         moveNext();
-
     }, CONFIG.delay);
-
 }
 
 
@@ -640,68 +581,51 @@ function pauseAutoplay() {
 }
 
 
-function resumeAutoplay() {
-    scheduleAutoplay();
-}
-
-
 /* =========================
-   HOVER / PARALLAX
+   HOVER
 ========================= */
 
 root.addEventListener("pointerenter", event => {
-
     if (event.pointerType === "touch") return;
 
     hovered = true;
-
     renderCards();
-
     scheduleAutoplay();
-
 });
 
 
 root.addEventListener("pointerleave", event => {
-
     if (event.pointerType === "touch") return;
 
     hovered = false;
 
+    stage.style.perspectiveOrigin = "50% 50%";
+
     renderCards();
-
     scheduleAutoplay();
-
 });
 
 
 root.addEventListener("pointermove", event => {
-
-    if (event.pointerType === "touch") return;
-    if (dragging) return;
+    if (event.pointerType === "touch" || dragging) return;
 
     const rect = root.getBoundingClientRect();
 
-    const nx =
-        ((event.clientX - rect.left) / rect.width) * 2 - 1;
-
-    const ny =
-        ((event.clientY - rect.top) / rect.height) * 2 - 1;
+    const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
 
     stage.style.perspectiveOrigin =
-        `${50 + nx * CONFIG.hoverSpread * 35}% 
-         ${50 + ny * CONFIG.hoverSpread * 35}%`;
-
+        `${50 + nx * CONFIG.hoverSpread * 35}% ${50 + ny * CONFIG.hoverSpread * 35}%`;
 });
 
 
 /* =========================
-   DRAG INTERACTION
+   DRAG START
 ========================= */
 
 root.addEventListener("pointerdown", event => {
+    if (!CONFIG.draggable || dragging) return;
 
-    if (!CONFIG.draggable) return;
     if (event.button !== 0 && event.pointerType !== "touch") return;
 
     const card = event.target.closest(".card");
@@ -716,16 +640,11 @@ root.addEventListener("pointerdown", event => {
     dragging = {
         index,
         pointerId: event.pointerId,
-
         startX: event.clientX,
         startY: event.clientY,
-
         x: 0,
         y: 0,
-
-        active: false,
-
-        samples: []
+        active: false
     };
 
     card.style.transition = "none";
@@ -733,194 +652,189 @@ root.addEventListener("pointerdown", event => {
     root.setPointerCapture(event.pointerId);
 
     pauseAutoplay();
-
 });
 
 
+/* =========================
+   DRAG MOVEMENT
+========================= */
+
 root.addEventListener("pointermove", event => {
-
-    if (!dragging) return;
-
-    if (dragging.pointerId !== event.pointerId) return;
+    if (!dragging || dragging.pointerId !== event.pointerId) return;
 
     const dx = event.clientX - dragging.startX;
     const dy = event.clientY - dragging.startY;
 
     if (!dragging.active) {
-
-        if (Math.hypot(dx, dy) < 5) return;
-
+        if (Math.hypot(dx, dy) < 4) return;
         dragging.active = true;
-
     }
 
     dragging.x = dx;
     dragging.y = dy;
 
-    const card = cards[dragging.index];
-
     const dimensions = getDimensions();
 
+    // Convert screen pixels into the stage's coordinate system.
     const x = dx / dimensions.scale;
     const y = dy / dimensions.scale;
 
-    const rotation = Math.max(
-        -9,
-        Math.min(9, x * 0.035)
-    );
+    // Gentle rotation based on horizontal drag.
+    const rotation = Math.max(-7, Math.min(7, x * 0.018));
+
+    const card = cards[dragging.index];
 
     card.style.transform =
         `translate3d(${x}px, ${y}px, 80px)
          rotate(${rotation}deg)
          skewY(${CONFIG.skewAmount}deg)`;
-
-    const now = performance.now();
-
-    dragging.samples.push({
-        x: dx,
-        y: dy,
-        time: now
-    });
-
-    while (
-        dragging.samples.length > 2 &&
-        now - dragging.samples[0].time > 90
-    ) {
-        dragging.samples.shift();
-    }
-
 });
 
 
-root.addEventListener("pointerup", event => {
+/* =========================
+   DRAG RELEASE
+========================= */
 
-    if (!dragging) return;
-
-    if (dragging.pointerId !== event.pointerId) return;
+function finishDrag(event) {
+    if (!dragging || dragging.pointerId !== event.pointerId) return;
 
     const drag = dragging;
-
     dragging = null;
 
     const card = cards[drag.index];
 
     if (!drag.active) {
-
         card.style.transition = "";
-
         scheduleAutoplay();
-
         return;
     }
 
     suppressClick = true;
 
-    const first = drag.samples[0];
-    const last = drag.samples[drag.samples.length - 1];
+    setTimeout(() => {
+        suppressClick = false;
+    }, 350);
 
-    const elapsed = first && last
-        ? Math.max(0.016, (last.time - first.time) / 1000)
-        : 1;
-
-    const velocity = first && last
-        ? Math.hypot(
-            (last.x - first.x) / elapsed,
-            (last.y - first.y) / elapsed
-        )
-        : 0;
-
-    const distance = Math.hypot(
-        drag.x,
-        drag.y
-    );
-
+    const distance = Math.hypot(drag.x, drag.y);
     const dimensions = getDimensions();
 
-    const threshold =
-        Math.min(
-            dimensions.width,
-            dimensions.height
-        ) * dimensions.scale * 0.3;
+    // A deliberate drag is required.
+    // A tiny fast movement will NOT throw the card away.
+    const threshold = Math.max(
+        75,
+        dimensions.width * dimensions.scale * 0.23
+    );
 
-    if (
-        distance > threshold ||
-        velocity > 700
-    ) {
-
-        const direction = Math.atan2(
-            drag.y,
-            drag.x
-        );
-
-        const exitDistance =
-            Math.max(
-                window.innerWidth,
-                window.innerHeight
-            ) * 1.3;
-
-        const rotation = Math.max(
-            -9,
-            Math.min(9, drag.x * 0.035 / dimensions.scale)
-        );
-
-        card.style.transition =
-            "transform 420ms cubic-bezier(.2,.8,.3,1)";
-
-        card.style.transform =
-            `translate3d(
-                ${Math.cos(direction) * exitDistance}px,
-                ${Math.sin(direction) * exitDistance}px,
-                80px
-            )
-            rotate(${rotation}deg)
-            skewY(${CONFIG.skewAmount}deg)`;
-
-        setTimeout(() => {
-
-            const front = order.shift();
-
-            order.push(front);
-
-            card.style.transition = "";
-
-            renderCards();
-
-            scheduleAutoplay();
-
-        }, 420);
-
+    if (distance >= threshold) {
+        sendCardToBack(drag, card);
     } else {
+        // Not far enough: smoothly return to original position.
+        card.style.transition = "";
+        renderCards();
+        scheduleAutoplay();
+    }
+}
 
-        card.style.transition =
-            "transform 650ms cubic-bezier(.2,.8,.25,1)";
+
+/* =========================
+   SEND CARD TO BACK
+========================= */
+
+function sendCardToBack(drag, card) {
+    const dimensions = getDimensions();
+
+    const direction = Math.atan2(drag.y, drag.x);
+
+    const exitDistance = Math.max(
+        window.innerWidth,
+        window.innerHeight
+    ) * 1.4 / dimensions.scale;
+
+    const rotation = Math.max(
+        -7,
+        Math.min(7, (drag.x / dimensions.scale) * 0.018)
+    );
+
+    // Smoothly throw the card in the direction of the drag.
+    card.style.transition =
+        reducedMotion
+            ? "none"
+            : "transform 380ms cubic-bezier(.32,.72,.42,1)";
+
+    card.style.transform =
+        `translate3d(
+            ${Math.cos(direction) * exitDistance}px,
+            ${Math.sin(direction) * exitDistance}px,
+            100px
+        )
+        rotate(${rotation}deg)
+        skewY(${CONFIG.skewAmount}deg)`;
+
+    const complete = () => {
+        // Make sure this card is still the front card.
+        if (order[0] !== drag.index) return;
+
+        // Move it to the back.
+        order.push(order.shift());
+
+        // CRITICAL FIX:
+        // Hide the card before repositioning it.
+        // It will never animate from outside the screen
+        // all the way across the stack.
+        card.style.transition = "none";
+        card.style.visibility = "hidden";
 
         renderCards();
 
-        scheduleAutoplay();
+        // Restore normal transitions after its new position
+        // has been applied invisibly.
+        requestAnimationFrame(() => {
+            card.style.transition = "";
 
+            requestAnimationFrame(() => {
+                renderCards();
+                scheduleAutoplay();
+            });
+        });
+    };
+
+    if (reducedMotion) {
+        complete();
+        return;
     }
 
-    setTimeout(() => {
-        suppressClick = false;
-    }, 100);
+    const onTransitionEnd = event => {
+        if (event.target !== card || event.propertyName !== "transform") return;
 
-});
+        card.removeEventListener("transitionend", onTransitionEnd);
+        clearTimeout(fallbackTimer);
+
+        complete();
+    };
+
+    card.addEventListener("transitionend", onTransitionEnd);
+
+    // Fallback in case the browser doesn't fire transitionend.
+    const fallbackTimer = setTimeout(() => {
+        card.removeEventListener("transitionend", onTransitionEnd);
+        complete();
+    }, 500);
+}
 
 
-root.addEventListener("pointercancel", () => {
+root.addEventListener("pointerup", finishDrag);
 
-    if (!dragging) return;
+root.addEventListener("pointercancel", event => {
+    if (!dragging || dragging.pointerId !== event.pointerId) return;
 
     const card = cards[dragging.index];
 
     dragging = null;
 
     card.style.transition = "";
-
     renderCards();
 
     scheduleAutoplay();
-
 });
 
 
@@ -929,9 +843,8 @@ root.addEventListener("pointercancel", () => {
 ========================= */
 
 root.addEventListener("click", event => {
-
     if (suppressClick) {
-        suppressClick = false;
+        event.preventDefault();
         return;
     }
 
@@ -940,21 +853,14 @@ root.addEventListener("click", event => {
     if (!card) return;
 
     const index = cards.indexOf(card);
-
     const position = order.indexOf(index);
 
-    // Clicking a card behind brings it forward.
     if (position > 0) {
-
         bringToFront(index);
-
         return;
-
     }
 
-    // Clicking the front card opens its project.
     openProject(index);
-
 });
 
 
@@ -963,29 +869,15 @@ root.addEventListener("click", event => {
 ========================= */
 
 root.addEventListener("keydown", event => {
-
-    if (
-        event.key === "ArrowRight" ||
-        event.key === "ArrowDown"
-    ) {
-
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
         event.preventDefault();
-
         moveNext();
-
     }
 
-    if (
-        event.key === "ArrowLeft" ||
-        event.key === "ArrowUp"
-    ) {
-
+    if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
         event.preventDefault();
-
         movePrevious();
-
     }
-
 });
 
 
@@ -993,10 +885,7 @@ root.addEventListener("keydown", event => {
    PAGE VISIBILITY
 ========================= */
 
-document.addEventListener(
-    "visibilitychange",
-    scheduleAutoplay
-);
+document.addEventListener("visibilitychange", scheduleAutoplay);
 
 
 /* =========================
@@ -1004,9 +893,7 @@ document.addEventListener(
 ========================= */
 
 const resizeObserver = new ResizeObserver(() => {
-
     renderCards();
-
 });
 
 resizeObserver.observe(root);
@@ -1017,7 +904,6 @@ resizeObserver.observe(root);
 ========================= */
 
 renderCards();
-
 scheduleAutoplay();
 
 </script>
