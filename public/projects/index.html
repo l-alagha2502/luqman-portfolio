@@ -159,14 +159,11 @@ main {
 
     cursor: grab;
 
-    transition:
-    transform 650ms cubic-bezier(.22,.7,.25,1),
-    filter 500ms ease,
-    opacity 450ms ease;
-
-will-change: transform, opacity;
+.card {
+    will-change: transform, opacity;
     backface-visibility: hidden;
     -webkit-backface-visibility: hidden;
+}
 }
 
 .card:active {
@@ -325,7 +322,6 @@ will-change: transform, opacity;
 
 <script>
 
-
 /* =========================
    CONFIGURATION
 ========================= */
@@ -346,7 +342,11 @@ const CONFIG = {
     speed: 1,
     bounce: 0.35,
     hoverSpread: 0.12,
-    dim: 0.5
+    dim: 0.5,
+
+    // Drag behaviour
+    dragThreshold: 0.23,
+    flingThreshold: 850
 };
 
 
@@ -371,38 +371,71 @@ const stage = document.getElementById("cardStage");
 const notice = document.getElementById("notice");
 
 const cards = Array.from(stage.querySelectorAll(".card"));
+const count = cards.length;
 
 let order = cards.map((_, i) => i);
 
 let hovered = false;
 let dragging = null;
+let swapping = false;
 let suppressClick = false;
 
 let autoplayTimer = null;
 let noticeTimer = null;
+let animationFrame = 0;
+let lastFrame = 0;
 
 const reducedMotion = window.matchMedia(
     "(prefers-reduced-motion: reduce)"
 ).matches;
+
+const TAU = Math.PI * 2;
+const STEP = 1 / 240;
+
+const clamp = (value, min, max) =>
+    Math.min(max, Math.max(min, value));
+
+
+/* =========================
+   CARD PHYSICS
+========================= */
+
+const deck = cards.map((element, index) => ({
+    element,
+    index,
+
+    x: 0,
+    y: 0,
+    z: 0,
+    r: 0,
+    p: index,
+
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    vr: 0,
+    vp: 0,
+
+    phase: "rest",
+    direction: { x: 0, y: 1 },
+    tilt: 0
+}));
 
 
 /* =========================
    DIMENSIONS
 ========================= */
 
-// IMPORTANT:
-// offsetWidth/offsetHeight do not include transforms.
-// This prevents the scale calculation from feeding back
-// into itself every time the cards are rendered.
-
 function getDimensions() {
-    const width = cards[0].offsetWidth;
-    const height = cards[0].offsetHeight;
+    const width = cards[0]?.offsetWidth || 0;
+    const height = cards[0]?.offsetHeight || 0;
 
     const availableWidth = Math.max(0, root.clientWidth - 28);
     const availableHeight = Math.max(0, root.clientHeight - 28);
 
-    const spread = hovered ? 1 + CONFIG.hoverSpread : 1;
+    const spread = hovered && !reducedMotion
+        ? 1 + CONFIG.hoverSpread
+        : 1;
 
     const totalWidth =
         width + CONFIG.cardDistance * 3 * spread;
@@ -412,8 +445,8 @@ function getDimensions() {
 
     const scale = Math.min(
         1,
-        availableWidth / totalWidth,
-        availableHeight / totalHeight
+        availableWidth / Math.max(1, totalWidth),
+        availableHeight / Math.max(1, totalHeight)
     );
 
     return { width, height, scale };
@@ -421,7 +454,7 @@ function getDimensions() {
 
 
 /* =========================
-   POSITION CALCULATION
+   STACK POSITIONS
 ========================= */
 
 function getPosition(position) {
@@ -434,46 +467,249 @@ function getPosition(position) {
     return {
         x: distance * CONFIG.cardDistance * spread,
         y: -distance * CONFIG.verticalDistance * spread,
-        z: -distance * CONFIG.depth
+        z: -distance * CONFIG.depth,
+        r: 0,
+        p: distance
     };
 }
 
 
+function getCardPosition(card) {
+    return order.indexOf(card.index);
+}
+
+
+function getTarget(card) {
+    if (card.phase === "exit") {
+        const direction = card.direction;
+
+        const reach =
+            Math.abs(direction.x) * CONFIG.cardDistance * 3 +
+            Math.abs(direction.y) * CONFIG.verticalDistance * 3 +
+            Math.max(
+                window.innerWidth,
+                window.innerHeight
+            ) / getDimensions().scale;
+
+        return {
+            x: direction.x * reach,
+            y: direction.y * reach,
+            z: 100,
+            r: card.tilt,
+            p: 0
+        };
+    }
+
+    return getPosition(getCardPosition(card));
+}
+
+
 /* =========================
-   RENDER CARDS
+   SPRING PHYSICS
 ========================= */
 
-function renderCards() {
+function integrate(card, target, omega, damping, dt) {
+    const stiffness = omega * omega;
+    const resistance = 2 * damping * omega;
+
+    const steps = Math.max(1, Math.ceil(dt / STEP));
+    const h = dt / steps;
+
+    const axes = [
+        ["x", "vx"],
+        ["y", "vy"],
+        ["z", "vz"],
+        ["r", "vr"],
+        ["p", "vp"]
+    ];
+
+    for (let i = 0; i < steps; i++) {
+        for (const [position, velocity] of axes) {
+            const acceleration =
+                stiffness * (target[position] - card[position]) -
+                resistance * card[velocity];
+
+            card[velocity] += acceleration * h;
+            card[position] += card[velocity] * h;
+        }
+    }
+}
+
+
+/* =========================
+   RENDERING
+========================= */
+
+function renderCard(card) {
+    const position = getCardPosition(card);
+    const element = card.element;
+
+    const hidden =
+        card.phase !== "exit" &&
+        position >= CONFIG.visibleCards;
+
+    element.style.visibility = hidden ? "hidden" : "visible";
+
+    element.style.opacity = hidden
+        ? "0"
+        : String(
+            Math.max(0, 1 - card.p * CONFIG.dim * 0.55)
+        );
+
+    element.style.filter =
+        `brightness(${1 - card.p * 0.12})`;
+
+    element.style.zIndex = String(
+        card.phase === "exit"
+            ? 1000
+            : 100 - position
+    );
+
+    element.style.transform =
+        `translate3d(
+            ${card.x.toFixed(2)}px,
+            ${card.y.toFixed(2)}px,
+            ${card.z.toFixed(2)}px
+        )
+        rotate(${card.r.toFixed(3)}deg)
+        skewY(${CONFIG.skewAmount}deg)`;
+
+    element.classList.toggle("shade", position > 0);
+
+    element.style.cursor =
+        card.phase === "drag"
+            ? "grabbing"
+            : position === 0
+                ? "grab"
+                : "pointer";
+}
+
+
+function renderAll() {
     const dimensions = getDimensions();
 
-    stage.style.setProperty("--fit-scale", dimensions.scale);
+    stage.style.setProperty(
+        "--fit-scale",
+        dimensions.scale
+    );
 
-    cards.forEach((card, index) => {
-        const position = order.indexOf(index);
-        const point = getPosition(position);
+    deck.forEach(renderCard);
+}
 
-        card.style.zIndex = String(100 - position);
 
-        card.style.visibility =
-            position >= CONFIG.visibleCards ? "hidden" : "visible";
+/* =========================
+   ANIMATION LOOP
+========================= */
 
-        card.style.opacity =
-            position >= CONFIG.visibleCards
-                ? "0"
-                : String(Math.max(0, 1 - position * CONFIG.dim * 0.55));
+function animate(time) {
+    animationFrame = 0;
 
-        card.style.filter =
-            `brightness(${1 - position * 0.12})`;
+    const dt = lastFrame
+        ? Math.min(0.05, (time - lastFrame) / 1000)
+        : 1 / 60;
 
-        card.style.transform =
-            `translate3d(${point.x}px, ${point.y}px, ${point.z}px)
-             skewY(${CONFIG.skewAmount}deg)`;
+    lastFrame = time;
 
-        card.classList.toggle("shade", position > 0);
+    const speed = CONFIG.speed;
 
-        card.style.cursor =
-            position === 0 ? "grab" : "pointer";
-    });
+    const restOmega = TAU * 1.7 * speed;
+    const restDamping = reducedMotion
+        ? 1
+        : 1 - 0.72 * CONFIG.bounce;
+
+    const exitOmega = TAU * 1.9 * speed;
+
+    let busy = false;
+
+    for (const card of deck) {
+        if (card.phase === "drag") {
+            renderCard(card);
+            busy = true;
+            continue;
+        }
+
+        const target = getTarget(card);
+
+        const exiting = card.phase === "exit";
+
+        integrate(
+            card,
+            target,
+            exiting ? exitOmega : restOmega,
+            exiting ? 1 : restDamping,
+            dt
+        );
+
+        // The exiting card has travelled far enough.
+        if (exiting) {
+            const travelled =
+                card.x * card.direction.x +
+                card.y * card.direction.y;
+
+            const required =
+                Math.abs(card.direction.x) *
+                    CONFIG.cardDistance * 3 +
+                Math.abs(card.direction.y) *
+                    CONFIG.verticalDistance * 3 +
+                Math.min(
+                    getDimensions().width,
+                    getDimensions().height
+                ) * 0.8;
+
+            if (travelled >= required) {
+                // Hide it before moving it to the back.
+                card.element.style.visibility = "hidden";
+
+                card.phase = "rest";
+
+                const backPosition = getPosition(
+                    getCardPosition(card)
+                );
+
+                Object.assign(card, {
+                    x: backPosition.x,
+                    y: backPosition.y,
+                    z: backPosition.z,
+                    r: 0,
+                    p: backPosition.p,
+                    vx: 0,
+                    vy: 0,
+                    vz: 0,
+                    vr: 0,
+                    vp: 0
+                });
+
+                renderCard(card);
+            }
+        }
+
+        renderCard(card);
+
+        const tolerance = 0.025;
+
+        if (
+            Math.abs(target.x - card.x) > tolerance ||
+            Math.abs(target.y - card.y) > tolerance ||
+            Math.abs(target.z - card.z) > tolerance ||
+            Math.abs(card.vx) > tolerance ||
+            Math.abs(card.vy) > tolerance
+        ) {
+            busy = true;
+        }
+    }
+
+    if (busy) {
+        animationFrame = requestAnimationFrame(animate);
+    } else {
+        lastFrame = 0;
+    }
+}
+
+
+function wake() {
+    if (!animationFrame) {
+        animationFrame = requestAnimationFrame(animate);
+    }
 }
 
 
@@ -481,27 +717,64 @@ function renderCards() {
    STACK MOVEMENT
 ========================= */
 
-function moveNext() {
-    if (order.length < 2 || dragging) return;
+function moveNext(direction = { x: 0, y: 1 }, tilt = 0) {
+    if (count < 2 || swapping || dragging) return;
+
+    swapping = true;
+
+    const front = deck[order[0]];
 
     order.push(order.shift());
 
-    renderCards();
+    front.phase = "exit";
+    front.direction = direction;
+    front.tilt = tilt;
+
+    // Other cards immediately start moving forward.
+    // The exiting card moves away simultaneously.
+    wake();
+
     scheduleAutoplay();
+
+    // Allow the next interaction once the exit has finished.
+    const check = () => {
+        if (front.phase === "exit") {
+            requestAnimationFrame(check);
+        } else {
+            swapping = false;
+        }
+    };
+
+    requestAnimationFrame(check);
 }
 
 
 function movePrevious() {
-    if (order.length < 2 || dragging) return;
+    if (count < 2 || swapping || dragging) return;
+
+    const previous = deck[order[count - 1]];
 
     order.unshift(order.pop());
 
-    renderCards();
+    const target = getPosition(0);
+
+    previous.x = target.x;
+    previous.y = target.y + getDimensions().height * 0.7;
+    previous.z = target.z;
+    previous.p = 0;
+
+    previous.vx = 0;
+    previous.vy = 0;
+    previous.vz = 0;
+
+    wake();
     scheduleAutoplay();
 }
 
 
 function bringToFront(index) {
+    if (swapping || dragging) return;
+
     const position = order.indexOf(index);
 
     if (position <= 0) return;
@@ -511,7 +784,7 @@ function bringToFront(index) {
         ...order.slice(0, position)
     ];
 
-    renderCards();
+    wake();
     scheduleAutoplay();
 }
 
@@ -557,9 +830,10 @@ function showNotice() {
 function isPaused() {
     return (
         !CONFIG.autoplay ||
-        cards.length < 2 ||
+        count < 2 ||
         (CONFIG.pauseOnHover && hovered) ||
         dragging !== null ||
+        swapping ||
         document.visibilityState === "hidden"
     );
 }
@@ -589,7 +863,9 @@ root.addEventListener("pointerenter", event => {
     if (event.pointerType === "touch") return;
 
     hovered = true;
-    renderCards();
+
+    renderAll();
+    wake();
     scheduleAutoplay();
 });
 
@@ -597,11 +873,14 @@ root.addEventListener("pointerenter", event => {
 root.addEventListener("pointerleave", event => {
     if (event.pointerType === "touch") return;
 
+    if (dragging) return;
+
     hovered = false;
 
     stage.style.perspectiveOrigin = "50% 50%";
 
-    renderCards();
+    renderAll();
+    wake();
     scheduleAutoplay();
 });
 
@@ -624,30 +903,43 @@ root.addEventListener("pointermove", event => {
 ========================= */
 
 root.addEventListener("pointerdown", event => {
-    if (!CONFIG.draggable || dragging) return;
+    if (
+        !CONFIG.draggable ||
+        dragging ||
+        swapping ||
+        count < 2
+    ) return;
 
     if (event.button !== 0 && event.pointerType !== "touch") return;
 
-    const card = event.target.closest(".card");
+    const element = event.target.closest(".card");
 
-    if (!card) return;
+    if (!element) return;
 
-    const index = cards.indexOf(card);
+    const index = cards.indexOf(element);
 
-    // Only the front card can be dragged.
-    if (order[0] !== index) return;
+    if (index !== order[0]) return;
+
+    const card = deck[index];
 
     dragging = {
         index,
         pointerId: event.pointerId,
+
         startX: event.clientX,
         startY: event.clientY,
+
         x: 0,
         y: 0,
-        active: false
+
+        active: false,
+        samples: []
     };
 
-    card.style.transition = "none";
+    card.phase = "drag";
+
+    card.vx = 0;
+    card.vy = 0;
 
     root.setPointerCapture(event.pointerId);
 
@@ -666,8 +958,10 @@ root.addEventListener("pointermove", event => {
     const dy = event.clientY - dragging.startY;
 
     if (!dragging.active) {
-        if (Math.hypot(dx, dy) < 4) return;
+        if (Math.hypot(dx, dy) < 5) return;
+
         dragging.active = true;
+        suppressClick = true;
     }
 
     dragging.x = dx;
@@ -675,19 +969,42 @@ root.addEventListener("pointermove", event => {
 
     const dimensions = getDimensions();
 
-    // Convert screen pixels into the stage's coordinate system.
     const x = dx / dimensions.scale;
     const y = dy / dimensions.scale;
 
-    // Gentle rotation based on horizontal drag.
-    const rotation = Math.max(-7, Math.min(7, x * 0.018));
+    const card = deck[dragging.index];
 
-    const card = cards[dragging.index];
+    card.x = x;
+    card.y = y;
+    card.z = 80;
 
-    card.style.transform =
-        `translate3d(${x}px, ${y}px, 80px)
-         rotate(${rotation}deg)
-         skewY(${CONFIG.skewAmount}deg)`;
+    card.r = clamp(x * 0.035, -9, 9);
+    card.p = 0;
+
+    const now = performance.now();
+
+    dragging.samples.push({
+        x,
+        y,
+        t: now
+    });
+
+    while (
+        dragging.samples.length > 2 &&
+        now - dragging.samples[0].t > 100
+    ) {
+        dragging.samples.shift();
+    }
+
+    // Slightly pull the next card forward while dragging.
+    const next = deck[order[1]];
+
+    if (next && next.phase === "rest") {
+        next.p = Math.max(0, next.p - 0.18);
+    }
+
+    renderCard(card);
+    renderCard(next);
 });
 
 
@@ -701,141 +1018,90 @@ function finishDrag(event) {
     const drag = dragging;
     dragging = null;
 
-    const card = cards[drag.index];
+    if (!drag.active || event.type === "pointercancel") {
+        const card = deck[drag.index];
 
-    if (!drag.active) {
-        card.style.transition = "";
+        card.phase = "rest";
+
+        wake();
         scheduleAutoplay();
+
+        setTimeout(() => {
+            suppressClick = false;
+        }, 100);
+
         return;
     }
 
-    suppressClick = true;
+    const card = deck[drag.index];
+
+    const dimensions = getDimensions();
+
+    const first = drag.samples[0];
+    const last = drag.samples[drag.samples.length - 1];
+
+    const elapsed = first && last
+        ? Math.max(0.016, (last.t - first.t) / 1000)
+        : 1;
+
+    const velocity = first && last
+        ? {
+            x: (last.x - first.x) / elapsed,
+            y: (last.y - first.y) / elapsed
+        }
+        : { x: 0, y: 0 };
+
+    const distance = Math.hypot(drag.x, drag.y);
+    const fling = Math.hypot(velocity.x, velocity.y);
+
+    const threshold = Math.max(
+        75,
+        dimensions.width * dimensions.scale * CONFIG.dragThreshold
+    );
+
+    const shouldThrow =
+        distance >= threshold ||
+        (
+            distance > 35 &&
+            fling >= CONFIG.flingThreshold
+        );
+
+    if (shouldThrow) {
+        const aim = {
+            x: drag.x / dimensions.scale + velocity.x * 0.1,
+            y: drag.y / dimensions.scale + velocity.y * 0.1
+        };
+
+        const length = Math.hypot(aim.x, aim.y) || 1;
+
+        card.phase = "rest";
+
+        moveNext(
+            {
+                x: aim.x / length,
+                y: aim.y / length
+            },
+            card.r
+        );
+    } else {
+        card.phase = "rest";
+
+        // Spring naturally returns the card to its original position.
+        card.vx = velocity.x * 0.15;
+        card.vy = velocity.y * 0.15;
+
+        wake();
+        scheduleAutoplay();
+    }
 
     setTimeout(() => {
         suppressClick = false;
-    }, 350);
-
-    const distance = Math.hypot(drag.x, drag.y);
-    const dimensions = getDimensions();
-
-    // A deliberate drag is required.
-    // A tiny fast movement will NOT throw the card away.
-    const threshold = Math.max(
-        75,
-        dimensions.width * dimensions.scale * 0.23
-    );
-
-    if (distance >= threshold) {
-        sendCardToBack(drag, card);
-    } else {
-        // Not far enough: smoothly return to original position.
-        card.style.transition = "";
-        renderCards();
-        scheduleAutoplay();
-    }
-}
-
-
-/* =========================
-   SEND CARD TO BACK
-========================= */
-
-function sendCardToBack(drag, card) {
-    const dimensions = getDimensions();
-
-    const direction = Math.atan2(drag.y, drag.x);
-
-    const exitDistance = Math.max(
-        window.innerWidth,
-        window.innerHeight
-    ) * 1.4 / dimensions.scale;
-
-    const rotation = Math.max(
-        -7,
-        Math.min(7, (drag.x / dimensions.scale) * 0.018)
-    );
-
-    // Smoothly throw the card in the direction of the drag.
-    card.style.transition =
-        reducedMotion
-            ? "none"
-            : "transform 380ms cubic-bezier(.32,.72,.42,1)";
-
-    card.style.transform =
-        `translate3d(
-            ${Math.cos(direction) * exitDistance}px,
-            ${Math.sin(direction) * exitDistance}px,
-            100px
-        )
-        rotate(${rotation}deg)
-        skewY(${CONFIG.skewAmount}deg)`;
-
-    const complete = () => {
-        // Make sure this card is still the front card.
-        if (order[0] !== drag.index) return;
-
-        // Move it to the back.
-        order.push(order.shift());
-
-        // CRITICAL FIX:
-        // Hide the card before repositioning it.
-        // It will never animate from outside the screen
-        // all the way across the stack.
-        card.style.transition = "none";
-        card.style.visibility = "hidden";
-
-        renderCards();
-
-        // Restore normal transitions after its new position
-        // has been applied invisibly.
-        requestAnimationFrame(() => {
-            card.style.transition = "";
-
-            requestAnimationFrame(() => {
-                renderCards();
-                scheduleAutoplay();
-            });
-        });
-    };
-
-    if (reducedMotion) {
-        complete();
-        return;
-    }
-
-    const onTransitionEnd = event => {
-        if (event.target !== card || event.propertyName !== "transform") return;
-
-        card.removeEventListener("transitionend", onTransitionEnd);
-        clearTimeout(fallbackTimer);
-
-        complete();
-    };
-
-    card.addEventListener("transitionend", onTransitionEnd);
-
-    // Fallback in case the browser doesn't fire transitionend.
-    const fallbackTimer = setTimeout(() => {
-        card.removeEventListener("transitionend", onTransitionEnd);
-        complete();
-    }, 500);
+    }, 250);
 }
 
 
 root.addEventListener("pointerup", finishDrag);
-
-root.addEventListener("pointercancel", event => {
-    if (!dragging || dragging.pointerId !== event.pointerId) return;
-
-    const card = cards[dragging.index];
-
-    dragging = null;
-
-    card.style.transition = "";
-    renderCards();
-
-    scheduleAutoplay();
-});
+root.addEventListener("pointercancel", finishDrag);
 
 
 /* =========================
@@ -848,11 +1114,11 @@ root.addEventListener("click", event => {
         return;
     }
 
-    const card = event.target.closest(".card");
+    const element = event.target.closest(".card");
 
-    if (!card) return;
+    if (!element) return;
 
-    const index = cards.indexOf(card);
+    const index = cards.indexOf(element);
     const position = order.indexOf(index);
 
     if (position > 0) {
@@ -860,7 +1126,9 @@ root.addEventListener("click", event => {
         return;
     }
 
-    openProject(index);
+    if (!swapping && !dragging) {
+        openProject(index);
+    }
 });
 
 
@@ -889,11 +1157,32 @@ document.addEventListener("visibilitychange", scheduleAutoplay);
 
 
 /* =========================
+   IMAGE LOADING
+========================= */
+
+cards.forEach((card, index) => {
+    const img = card.querySelector("img");
+
+    if (!img) return;
+
+    img.decoding = "async";
+
+    if (index === 0) {
+        img.loading = "eager";
+        img.fetchPriority = "high";
+    } else {
+        img.loading = "lazy";
+    }
+});
+
+
+/* =========================
    RESIZE
 ========================= */
 
 const resizeObserver = new ResizeObserver(() => {
-    renderCards();
+    renderAll();
+    wake();
 });
 
 resizeObserver.observe(root);
@@ -903,8 +1192,18 @@ resizeObserver.observe(root);
    INITIALIZATION
 ========================= */
 
-renderCards();
+const initialDimensions = getDimensions();
+
+deck.forEach(card => {
+    Object.assign(
+        card,
+        getPosition(getCardPosition(card))
+    );
+});
+
+renderAll();
 scheduleAutoplay();
+
 
 </script>
 
