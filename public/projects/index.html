@@ -796,9 +796,8 @@ function openProject(index) {
         return;
     }
 
-    window.location.assign(destination);
+    window.open(destination, "_blank", "noopener,noreferrer");
 }
-
 
 function activateCard(index) {
     const position = order.indexOf(index);
