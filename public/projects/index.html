@@ -8,7 +8,7 @@
 
 <title>Luqa | Projects</title>
 
-<link rel="icon" type="image/svg+xml" href="./logo.svg">
+<link rel="icon" type="image/svg+xml" href="/projects/logo.svg">
 
 <style>
 * {
@@ -159,11 +159,9 @@ main {
 
     cursor: grab;
 
-.card {
     will-change: transform, opacity;
     backface-visibility: hidden;
     -webkit-backface-visibility: hidden;
-}
 }
 
 .card:active {
@@ -210,7 +208,6 @@ main {
     background: rgba(0,0,0,.5);
 
     pointer-events: none;
-    transition: opacity 500ms ease;
 }
 
 /* =========================
@@ -280,7 +277,6 @@ main {
 <!-- CARD SWAP -->
 
 <main>
-
     <div
         class="card-swap"
         id="cardSwap"
@@ -307,9 +303,7 @@ main {
             </div>
 
         </div>
-
     </div>
-
 </main>
 
 
@@ -344,7 +338,6 @@ const CONFIG = {
     hoverSpread: 0.12,
     dim: 0.5,
 
-    // Drag behaviour
     dragThreshold: 0.23,
     flingThreshold: 850
 };
@@ -377,8 +370,8 @@ let order = cards.map((_, i) => i);
 
 let hovered = false;
 let dragging = null;
+let pointerPress = null;
 let swapping = false;
-let suppressClick = false;
 
 let autoplayTimer = null;
 let noticeTimer = null;
@@ -443,11 +436,11 @@ function getDimensions() {
     const totalHeight =
         height + CONFIG.verticalDistance * 3 * spread;
 
-    const scale = Math.min(
+    const scale = Math.max(0.01, Math.min(
         1,
         availableWidth / Math.max(1, totalWidth),
         availableHeight / Math.max(1, totalHeight)
-    );
+    ));
 
     return { width, height, scale };
 }
@@ -613,6 +606,7 @@ function animate(time) {
     const speed = CONFIG.speed;
 
     const restOmega = TAU * 1.7 * speed;
+
     const restDamping = reducedMotion
         ? 1
         : 1 - 0.72 * CONFIG.bounce;
@@ -629,7 +623,6 @@ function animate(time) {
         }
 
         const target = getTarget(card);
-
         const exiting = card.phase === "exit";
 
         integrate(
@@ -640,7 +633,6 @@ function animate(time) {
             dt
         );
 
-        // The exiting card has travelled far enough.
         if (exiting) {
             const travelled =
                 card.x * card.direction.x +
@@ -657,7 +649,6 @@ function animate(time) {
                 ) * 0.8;
 
             if (travelled >= required) {
-                // Hide it before moving it to the back.
                 card.element.style.visibility = "hidden";
 
                 card.phase = "rest";
@@ -691,8 +682,13 @@ function animate(time) {
             Math.abs(target.x - card.x) > tolerance ||
             Math.abs(target.y - card.y) > tolerance ||
             Math.abs(target.z - card.z) > tolerance ||
+            Math.abs(target.r - card.r) > tolerance ||
+            Math.abs(target.p - card.p) > tolerance ||
             Math.abs(card.vx) > tolerance ||
-            Math.abs(card.vy) > tolerance
+            Math.abs(card.vy) > tolerance ||
+            Math.abs(card.vz) > tolerance ||
+            Math.abs(card.vr) > tolerance ||
+            Math.abs(card.vp) > tolerance
         ) {
             busy = true;
         }
@@ -730,18 +726,14 @@ function moveNext(direction = { x: 0, y: 1 }, tilt = 0) {
     front.direction = direction;
     front.tilt = tilt;
 
-    // Other cards immediately start moving forward.
-    // The exiting card moves away simultaneously.
     wake();
 
-    scheduleAutoplay();
-
-    // Allow the next interaction once the exit has finished.
     const check = () => {
         if (front.phase === "exit") {
             requestAnimationFrame(check);
         } else {
             swapping = false;
+            scheduleAutoplay();
         }
     };
 
@@ -766,6 +758,8 @@ function movePrevious() {
     previous.vx = 0;
     previous.vy = 0;
     previous.vz = 0;
+    previous.vr = 0;
+    previous.vp = 0;
 
     wake();
     scheduleAutoplay();
@@ -797,10 +791,28 @@ function openProject(index) {
     const project = cards[index].dataset.project;
     const destination = PROJECTS[project];
 
-    if (!destination) return;
+    if (!destination) {
+        showNotice();
+        return;
+    }
 
-    window.location.href = destination;
+    window.location.assign(destination);
 }
+
+
+function activateCard(index) {
+    const position = order.indexOf(index);
+
+    if (position < 0) return;
+
+    if (position > 0) {
+        bringToFront(index);
+        return;
+    }
+
+    if (!swapping && !dragging) {
+        openProject(index);
+    }
 }
 
 
@@ -869,15 +881,15 @@ root.addEventListener("pointerenter", event => {
 root.addEventListener("pointerleave", event => {
     if (event.pointerType === "touch") return;
 
-    if (dragging) return;
-
     hovered = false;
 
     stage.style.perspectiveOrigin = "50% 50%";
 
-    renderAll();
-    wake();
-    scheduleAutoplay();
+    if (!dragging) {
+        renderAll();
+        wake();
+        scheduleAutoplay();
+    }
 });
 
 
@@ -895,17 +907,10 @@ root.addEventListener("pointermove", event => {
 
 
 /* =========================
-   DRAG START
+   POINTER / DRAG START
 ========================= */
 
 root.addEventListener("pointerdown", event => {
-    if (
-        !CONFIG.draggable ||
-        dragging ||
-        swapping ||
-        count < 2
-    ) return;
-
     if (event.button !== 0 && event.pointerType !== "touch") return;
 
     const element = event.target.closest(".card");
@@ -914,7 +919,22 @@ root.addEventListener("pointerdown", event => {
 
     const index = cards.indexOf(element);
 
-    if (index !== order[0]) return;
+    if (index < 0 || swapping || dragging) return;
+
+    pointerPress = {
+        index,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        moved: false
+    };
+
+    pauseAutoplay();
+
+    // Only the front card can be dragged.
+    if (!CONFIG.draggable || index !== order[0] || count < 2) {
+        return;
+    }
 
     const card = deck[index];
 
@@ -937,9 +957,9 @@ root.addEventListener("pointerdown", event => {
     card.vx = 0;
     card.vy = 0;
 
+    // Capture on the root so pointer movement remains trackable.
+    // Clicks are handled explicitly on pointerup below.
     root.setPointerCapture(event.pointerId);
-
-    pauseAutoplay();
 });
 
 
@@ -948,16 +968,29 @@ root.addEventListener("pointerdown", event => {
 ========================= */
 
 root.addEventListener("pointermove", event => {
+    if (
+        pointerPress &&
+        pointerPress.pointerId === event.pointerId
+    ) {
+        const pressDistance = Math.hypot(
+            event.clientX - pointerPress.startX,
+            event.clientY - pointerPress.startY
+        );
+
+        if (pressDistance > 7) {
+            pointerPress.moved = true;
+        }
+    }
+
     if (!dragging || dragging.pointerId !== event.pointerId) return;
 
     const dx = event.clientX - dragging.startX;
     const dy = event.clientY - dragging.startY;
 
     if (!dragging.active) {
-        if (Math.hypot(dx, dy) < 5) return;
+        if (Math.hypot(dx, dy) < 7) return;
 
         dragging.active = true;
-        suppressClick = true;
     }
 
     dragging.x = dx;
@@ -992,7 +1025,6 @@ root.addEventListener("pointermove", event => {
         dragging.samples.shift();
     }
 
-    // Slightly pull the next card forward while dragging.
     const next = deck[order[1]];
 
     if (next && next.phase === "rest") {
@@ -1000,7 +1032,8 @@ root.addEventListener("pointermove", event => {
     }
 
     renderCard(card);
-    renderCard(next);
+
+    if (next) renderCard(next);
 });
 
 
@@ -1009,27 +1042,54 @@ root.addEventListener("pointermove", event => {
 ========================= */
 
 function finishDrag(event) {
-    if (!dragging || dragging.pointerId !== event.pointerId) return;
+    const press = pointerPress;
 
-    const drag = dragging;
-    dragging = null;
+    if (press && press.pointerId === event.pointerId) {
+        pointerPress = null;
+    }
 
-    if (!drag.active || event.type === "pointercancel") {
-        const card = deck[drag.index];
+    const hasMatchingDrag =
+        dragging && dragging.pointerId === event.pointerId;
 
-        card.phase = "rest";
-
-        wake();
-        scheduleAutoplay();
-
-        setTimeout(() => {
-            suppressClick = false;
-        }, 100);
+    if (!hasMatchingDrag) {
+        if (
+            press &&
+            press.pointerId === event.pointerId &&
+            !press.moved &&
+            event.type === "pointerup"
+        ) {
+            activateCard(press.index);
+        } else {
+            scheduleAutoplay();
+        }
 
         return;
     }
 
+    const drag = dragging;
+    dragging = null;
+
     const card = deck[drag.index];
+
+    // A normal click, not a drag.
+    if (!drag.active || event.type === "pointercancel") {
+        card.phase = "rest";
+
+        wake();
+
+        if (
+            !drag.active &&
+            event.type === "pointerup" &&
+            press &&
+            !press.moved
+        ) {
+            activateCard(drag.index);
+        } else {
+            scheduleAutoplay();
+        }
+
+        return;
+    }
 
     const dimensions = getDimensions();
 
@@ -1070,8 +1130,6 @@ function finishDrag(event) {
 
         const length = Math.hypot(aim.x, aim.y) || 1;
 
-        card.phase = "rest";
-
         moveNext(
             {
                 x: aim.x / length,
@@ -1082,50 +1140,17 @@ function finishDrag(event) {
     } else {
         card.phase = "rest";
 
-        // Spring naturally returns the card to its original position.
         card.vx = velocity.x * 0.15;
         card.vy = velocity.y * 0.15;
 
         wake();
         scheduleAutoplay();
     }
-
-    setTimeout(() => {
-        suppressClick = false;
-    }, 250);
 }
 
 
 root.addEventListener("pointerup", finishDrag);
 root.addEventListener("pointercancel", finishDrag);
-
-
-/* =========================
-   CARD CLICK
-========================= */
-
-root.addEventListener("click", event => {
-    if (suppressClick) {
-        event.preventDefault();
-        return;
-    }
-
-    const element = event.target.closest(".card");
-
-    if (!element) return;
-
-    const index = cards.indexOf(element);
-    const position = order.indexOf(index);
-
-    if (position > 0) {
-        bringToFront(index);
-        return;
-    }
-
-    if (!swapping && !dragging) {
-        openProject(index);
-    }
-});
 
 
 /* =========================
@@ -1188,8 +1213,6 @@ resizeObserver.observe(root);
    INITIALIZATION
 ========================= */
 
-const initialDimensions = getDimensions();
-
 deck.forEach(card => {
     Object.assign(
         card,
@@ -1199,7 +1222,6 @@ deck.forEach(card => {
 
 renderAll();
 scheduleAutoplay();
-
 
 </script>
 
